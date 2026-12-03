@@ -2,6 +2,7 @@ import sqlite3
 import tkinter as tk
 from tkinter import ttk, messagebox
 from datetime import datetime
+from windows_toasts import WindowsToaster, Toast
 
 
 def init_db():
@@ -166,6 +167,24 @@ tree.tag_configure("Ожидает", background="#FFF1C2")
 tree.tag_configure("Готово", background="#D5EBD7")
 tree.tag_configure("Просрочено", background="#F5D0D0")
 tree.tag_configure("Отменено", background="#E5E7EB")
+def show_details(event):
+    item = tree.identify_row(event.y)
+
+    if not item:
+        return
+
+    values = tree.item(item, "values")
+
+    messagebox.showinfo(
+        "Детали напоминания",
+        f"ID: {values[0]}\n\n"
+        f"Заголовок: {values[1]}\n\n"
+        f"Описание: {values[2]}\n\n"
+        f"Дата и время: {values[3]}\n\n"
+        f"Статус: {values[4]}"
+    )
+
+tree.bind("<Double-1>", show_details)
 def load_reminders():
     for item in tree.get_children():
         tree.delete(item)
@@ -431,7 +450,13 @@ status_filter.bind(
     lambda event: load_reminders()
 )
 
+def show_toast(title, description):
+    toaster = WindowsToaster("Мои напоминания")
+    toast = Toast()
+    toast.text_fields = [title, description]
+    toaster.show_toast(toast)
 def show_notification(reminder_id, title, description):
+    show_toast(title, description)
     popup = tk.Toplevel(root)
     popup.title("Напоминание")
     popup.geometry("400x220")
@@ -497,23 +522,22 @@ def check_reminders():
         AND remind_at <= ?
     """, (now,))
 
-    overdue = cursor.fetchall()
+    reminders = cursor.fetchall()
 
-    for reminder_id, title, description in overdue:
+    for reminder_id, title, description in reminders:
+        show_notification(reminder_id, title, description)
+
         cursor.execute("""
             UPDATE reminders
-            SET status = 'Просрочено'
+            SET status = 'Готово'
             WHERE id = ?
         """, (reminder_id,))
 
     conn.commit()
     conn.close()
 
-    if overdue:
+    if reminders:
         load_reminders()
-
-        for reminder_id, title, description in overdue:
-            show_notification(reminder_id, title, description)
 
     root.after(5000, check_reminders)
 
@@ -532,4 +556,25 @@ conn.commit()
 conn.close()
 load_reminders()
 check_reminders()
+def test_notification():
+    show_notification(
+        -1,
+        "Тест уведомления",
+        "Уведомления работают!"
+    )
+  
+tk.Button(
+    root,
+    text="Тест уведомления",
+    command=test_notification
+).pack(before=buttons_frame, pady=5)
+def on_close():
+    if messagebox.askyesno(
+        "Выход",
+        "Вы уверены, что хотите выйти?"
+    ):
+        root.destroy()
+
+
+root.protocol("WM_DELETE_WINDOW", on_close)
 root.mainloop()

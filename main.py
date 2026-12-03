@@ -28,6 +28,7 @@ print("База данных успешно создана!")
 root = tk.Tk()
 root.title("Мои напоминания")
 root.geometry("900x550")
+root.state("zoomed")
 root.configure(bg="#F5F5F5")
 
 heading = tk.Label(
@@ -37,25 +38,50 @@ heading = tk.Label(
     bg="#F5F5F5"
 )
 
-heading.pack(pady=20)
-form = ttk.Frame(root, padding=15)
+heading.pack(pady=5)
+form = ttk.Frame(root, padding=5)
 form.pack(fill="x", padx=20)
 
 ttk.Label(form, text="Заголовок:").pack(anchor="w")
 title_entry = ttk.Entry(form)
-title_entry.pack(fill="x", pady=5)
+title_entry.pack(fill="x", pady=2)
 
 ttk.Label(form, text="Описание:").pack(anchor="w")
 description_entry = ttk.Entry(form)
-description_entry.pack(fill="x", pady=5)
+description_entry.pack(fill="x", pady=2)
 
 ttk.Label(form, text="Дата (ДД.ММ.ГГГГ):").pack(anchor="w")
 date_entry = ttk.Entry(form)
-date_entry.pack(fill="x", pady=5)
+date_entry.pack(fill="x", pady=2)
 
 ttk.Label(form, text="Время (ЧЧ:ММ):").pack(anchor="w")
 time_entry = ttk.Entry(form)
-time_entry.pack(fill="x", pady=5)
+time_entry.pack(fill="x", pady=2)
+from datetime import timedelta
+
+def set_quick_time(minutes):
+    target = datetime.now() + timedelta(minutes=minutes)
+
+    date_entry.delete(0, tk.END)
+    date_entry.insert(0, target.strftime("%d.%m.%Y"))
+
+    time_entry.delete(0, tk.END)
+    time_entry.insert(0, target.strftime("%H:%M"))
+
+quick_frame = ttk.Frame(form)
+quick_frame.pack(pady=5)
+
+for minutes, label in [
+    (1, "Через 1 мин"),
+    (5, "Через 5 мин"),
+    (15, "Через 15 мин"),
+    (60, "Через 1 час")
+]:
+    ttk.Button(
+        quick_frame,
+        text=label,
+        command=lambda m=minutes: set_quick_time(m)
+    ).pack(side="left", padx=5)
 def add_reminder():
     title = title_entry.get().strip()
     description = description_entry.get()
@@ -128,10 +154,18 @@ tree.column("title", width=200)
 tree.column("description", width=300)
 tree.column("remind_at", width=160)
 tree.column("status", width=120)
-
+stats_label = ttk.Label(
+    root,
+    text="",
+    font=("Segoe UI", 10, "bold")
+)
+stats_label.pack(pady=5)
 tree.pack(fill="both", expand=True, padx=20, pady=10)
 
-
+tree.tag_configure("Ожидает", background="#FFF1C2")
+tree.tag_configure("Готово", background="#D5EBD7")
+tree.tag_configure("Просрочено", background="#F5D0D0")
+tree.tag_configure("Отменено", background="#E5E7EB")
 def load_reminders():
     for item in tree.get_children():
         tree.delete(item)
@@ -156,7 +190,18 @@ def load_reminders():
         """, (status,))
 
     for row in cursor.fetchall():
-        tree.insert("", tk.END, values=row)
+        tree.insert("", tk.END, values=row, tags=(row[4],))
+
+    cursor.execute("SELECT status, COUNT(*) FROM reminders GROUP BY status")
+    counts = dict(cursor.fetchall())
+
+    stats_label.config(
+        text=f"Всего: {sum(counts.values())} | "
+             f"Ожидает: {counts.get('Ожидает', 0)} | "
+             f"Готово: {counts.get('Готово', 0)} | "
+             f"Просрочено: {counts.get('Просрочено', 0)} | "
+             f"Отменено: {counts.get('Отменено', 0)}"
+    )
 
     conn.close()
 
@@ -298,35 +343,7 @@ def change_status(status):
     load_reminders()
 
 
-buttons_frame = tk.Frame(root)
-buttons_frame.pack(side="bottom", pady=10)
 
-tk.Button(
-    buttons_frame,
-    text="Готово",
-    bg="#4CAF50",
-    fg="white",
-    width=15,
-    command=lambda: change_status("Готово")
-).pack(side="left", padx=5)
-
-tk.Button(
-    buttons_frame,
-    text="Отменить",
-    bg="#757575",
-    fg="white",
-    width=15,
-    command=lambda: change_status("Отменено")
-).pack(side="left", padx=5)
-
-tk.Button(
-    buttons_frame,
-    text="Удалить",
-    bg="#D32F2F",
-    fg="white",
-    width=15,
-    command=delete_reminder
-).pack(side="left", padx=5)
 
 
 def get_selected_id():
@@ -382,35 +399,7 @@ def change_status(status):
     load_reminders()
 
 
-buttons_frame = tk.Frame(root)
-buttons_frame.pack(side="bottom", pady=10)
 
-tk.Button(
-    buttons_frame,
-    text="Готово",
-    bg="#4CAF50",
-    fg="white",
-    width=15,
-    command=lambda: change_status("Готово")
-).pack(side="left", padx=5)
-
-tk.Button(
-    buttons_frame,
-    text="Отменить",
-    bg="#757575",
-    fg="white",
-    width=15,
-    command=lambda: change_status("Отменено")
-).pack(side="left", padx=5)
-
-tk.Button(
-    buttons_frame,
-    text="Удалить",
-    bg="#D32F2F",
-    fg="white",
-    width=15,
-    command=delete_reminder
-).pack(side="left", padx=5)
 
 
 filter_frame = tk.Frame(root)
@@ -442,7 +431,7 @@ status_filter.bind(
     lambda event: load_reminders()
 )
 
-def show_notification(title, description):
+def show_notification(reminder_id, title, description):
     popup = tk.Toplevel(root)
     popup.title("Напоминание")
     popup.geometry("400x220")
@@ -466,11 +455,30 @@ def show_notification(title, description):
         wraplength=350
     ).pack(pady=5)
 
+    def mark_done():
+        conn = sqlite3.connect("reminders.db")
+        conn.execute(
+            "UPDATE reminders SET status = ? WHERE id = ?",
+            ("Готово", reminder_id)
+        )
+        conn.commit()
+        conn.close()
+        load_reminders()
+        popup.destroy()
+
+    tk.Button(
+        popup,
+        text="Выполнено",
+        bg="#4CAF50",
+        fg="white",
+        command=mark_done
+    ).pack(pady=5)
+
     tk.Button(
         popup,
         text="Закрыть",
         command=popup.destroy
-    ).pack(pady=15)
+    ).pack(pady=5)
 
     popup.lift()
     popup.bell()
@@ -505,11 +513,23 @@ def check_reminders():
         load_reminders()
 
         for reminder_id, title, description in overdue:
-            show_notification(title, description)
+            show_notification(reminder_id, title, description)
 
     root.after(5000, check_reminders)
 
 
+conn = sqlite3.connect("reminders.db")
+cursor = conn.cursor()
+
+cursor.execute("""
+    UPDATE reminders
+    SET status = 'Просрочено'
+    WHERE status = 'Ожидает'
+    AND remind_at < ?
+""", (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),))
+
+conn.commit()
+conn.close()
 load_reminders()
 check_reminders()
 root.mainloop()
